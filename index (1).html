@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor de sensores</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #ffffff; --text: #1c1e21; --muted: #6b7280;
+    --ok: #16a34a; --warn: #dc2626; --border: #e5e7eb; --accent: #2563eb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1115; --card: #1a1d23; --text: #f1f3f5; --muted: #9aa0aa;
+            --ok: #4ade80; --warn: #f87171; --border: #2b2f38; --accent: #60a5fa; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); padding: 20px; }
+  .wrap { max-width: 1000px; margin: 0 auto; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px; }
+  h3 { font-size: 1rem; margin: 28px 0 12px; }
+  .estado { font-size: .85rem; color: var(--muted); margin-bottom: 16px; }
+  .punto { display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+           background: var(--muted); margin-right: 6px; }
+  .punto.on { background: var(--ok); } .punto.off { background: var(--warn); }
+  #alerta { display: none; background: var(--warn); color: #fff; padding: 14px;
+            border-radius: 10px; font-weight: 600; margin-bottom: 16px; text-align: center; }
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
+  .grid.chicas { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+  .card h2 { margin: 0 0 8px; font-size: .8rem; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .valor { font-size: 2rem; font-weight: 700; }
+  .valor.med { font-size: 1.4rem; }
+  .sub { font-size: .85rem; color: var(--muted); margin-top: 4px; }
+  .ok { color: var(--ok); } .mal { color: var(--warn); }
+  .barra { height: 8px; background: var(--border); border-radius: 4px; margin-top: 10px; overflow: hidden; }
+  .barra > div { height: 100%; width: 0; background: var(--ok); transition: width .4s, background .4s; }
+
+  .rangos { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .rangos button { background: var(--card); color: var(--text); border: 1px solid var(--border);
+                   border-radius: 8px; padding: 8px 14px; font-size: .9rem; cursor: pointer; }
+  .rangos button.activo { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .grafico { position: relative; height: 270px; }
+  .card.grafica { margin-top: 14px; }
+  .card.grafica h2 { margin-bottom: 12px; }
+
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
+  .tabla-scroll { overflow-x: auto; }
+
+  .descargas { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .btn { display: inline-block; background: var(--accent); color: #fff; text-decoration: none;
+         padding: 11px 18px; border-radius: 8px; font-size: .92rem; font-weight: 600; }
+  .btn.sec { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .nota { font-size: .82rem; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Monitor de sensores</h1>
+  <div class="estado"><span id="punto" class="punto"></span><span id="estadoTxt">Esperando datos...</span></div>
+  <div id="alerta">PELIGRO: posible incendio</div>
+
+  <!-- ===== EN VIVO ===== -->
+  <div class="grid">
+    <div class="card">
+      <h2>Flama</h2>
+      <div id="flama" class="valor">--</div>
+    </div>
+    <div class="card">
+      <h2>Humo / gas (MQ-2)</h2>
+      <div id="humo" class="valor">--</div>
+      <div id="mq2" class="sub">Valor: --</div>
+      <div class="barra"><div id="barra"></div></div>
+    </div>
+    <div class="card">
+      <h2>Temperatura</h2>
+      <div id="temp" class="valor">--</div>
+    </div>
+    <div class="card">
+      <h2>Humedad</h2>
+      <div id="hum" class="valor">--</div>
+    </div>
+  </div>
+
+  <!-- ===== DASHBOARD ===== -->
+  <h3>Historial</h3>
+  <div class="rangos" id="rangos">
+    <button data-r="15m">15 min</button>
+    <button data-r="1h" class="activo">1 hora</button>
+    <button data-r="6h">6 horas</button>
+    <button data-r="24h">24 horas</button>
+    <button data-r="todo">Todo</button>
+  </div>
+
+  <div class="grid chicas">
+    <div class="card"><h2>Temp. mínima</h2><div id="sTmin" class="valor med">--</div></div>
+    <div class="card"><h2>Temp. promedio</h2><div id="sTprom" class="valor med">--</div></div>
+    <div class="card"><h2>Temp. máxima</h2><div id="sTmax" class="valor med">--</div></div>
+    <div class="card"><h2>Humedad prom.</h2><div id="sHprom" class="valor med">--</div></div>
+    <div class="card"><h2>MQ-2 máximo</h2><div id="sMq" class="valor med">--</div></div>
+    <div class="card"><h2>Alertas</h2><div id="sAl" class="valor med">--</div></div>
+  </div>
+
+  <div class="card grafica">
+    <h2>Temperatura y humedad</h2>
+    <div class="grafico"><canvas id="gTemp"></canvas></div>
+  </div>
+  <div class="card grafica">
+    <h2>Humo / gas (MQ-2)</h2>
+    <div class="grafico"><canvas id="gMq"></canvas></div>
+  </div>
+
+  <h3>Últimas alertas</h3>
+  <div class="card">
+    <div class="tabla-scroll">
+      <table>
+        <thead><tr><th>Inicio</th><th>Duración</th><th>Tipo</th><th>MQ-2 máx.</th></tr></thead>
+        <tbody id="alertas"><tr><td colspan="4">Cargando...</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <h3>Descargar datos</h3>
+  <div class="card">
+    <div id="infoTotal" class="sub">Cargando...</div>
+    <div class="descargas">
+      <a id="dlCsv" class="btn" download>Descargar CSV (todas las lecturas)</a>
+      <a id="dlExcel" class="btn sec" download>CSV para Excel en español</a>
+    </div>
+    <div class="nota">
+      El CSV incluye cada lectura guardada: fecha y hora (local y UTC), flama, MQ-2, humo, temperatura y humedad.
+      Usa la versión “para Excel” si al abrir el primero todo aparece en una sola columna.
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const UMBRAL_MQ2 = 500; // debe coincidir con UMBRAL_MQ2 del código del ESP8266
+
+/* ---------- EN VIVO ---------- */
+function poner(id, texto, clase) {
+  const el = $(id);
+  el.textContent = texto;
+  el.className = "valor" + (clase ? " " + clase : "");
+}
+
+async function actualizar() {
+  try {
+    const r = await fetch("/api/data", { cache: "no-store" });
+    const j = await r.json();
+    const d = j.datos;
+
+    if (!d) {
+      $("punto").className = "punto";
+      $("estadoTxt").textContent = "Esperando datos del ESP8266...";
+      return;
+    }
+
+    const segundos = Math.round(j.hace_ms / 1000);
+    const enLinea = j.hace_ms < 15000;
+    $("punto").className = "punto " + (enLinea ? "on" : "off");
+    $("estadoTxt").textContent = enLinea
+      ? "ESP8266 en línea · actualizado hace " + segundos + " s"
+      : "ESP8266 sin conexión · último dato hace " + formatoDuracion(j.hace_ms);
+
+    poner("flama", d.flama ? "DETECTADA" : "Sin flama", d.flama ? "mal" : "ok");
+
+    if (d.calentando) poner("humo", "Calentando...", "");
+    else poner("humo", d.humo ? "DETECTADO" : "Aire normal", d.humo ? "mal" : "ok");
+
+    if (d.mq2 !== null) {
+      $("mq2").textContent = "Valor: " + d.mq2 + " / 1023";
+      const pct = Math.min(100, (d.mq2 / 1023) * 100);
+      $("barra").style.width = pct + "%";
+      $("barra").style.background = d.humo ? "var(--warn)" : "var(--ok)";
+    }
+
+    $("temp").textContent = d.temp !== null ? d.temp.toFixed(1) + " °C" : "--";
+    $("hum").textContent  = d.hum  !== null ? d.hum.toFixed(1) + " %"  : "--";
+
+    $("alerta").style.display = (enLinea && (d.flama || d.humo)) ? "block" : "none";
+  } catch (e) {
+    $("punto").className = "punto off";
+    $("estadoTxt").textContent = "No se pudo contactar el servidor";
+  }
+}
+
+/* ---------- FORMATOS ---------- */
+function formatoDuracion(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return s + " s";
+  const m = Math.floor(s / 60);
+  if (m < 60) return m + " min " + (s % 60) + " s";
+  const h = Math.floor(m / 60);
+  if (h < 24) return h + " h " + (m % 60) + " min";
+  return Math.floor(h / 24) + " d " + (h % 24) + " h";
+}
+function hora(t) {
+  return new Date(t).toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+function fechaCorta(t) {
+  return new Date(t).toLocaleDateString("es-CL", { day: "2-digit", month: "2-digit" });
+}
+function fechaCompleta(t) {
+  return new Date(t).toLocaleString("es-CL", { hour12: false });
+}
+const nv = (v, suf, dec) => (v === null || v === undefined ? "--" : (dec === undefined ? v : v.toFixed(dec)) + (suf || ""));
+
+/* ---------- GRÁFICOS ---------- */
+Chart.defaults.color = css("--muted");
+Chart.defaults.borderColor = css("--border");
+Chart.defaults.font.family = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+
+let rango = "1h";
+let rangoInfo = { desde: 0, hasta: 0 };
+
+function opcionesBase(extraEscalas) {
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false,
+    interaction: { mode: "index", intersect: false },
+    plugins: {
+      legend: { position: "bottom", labels: { boxWidth: 12 } },
+      tooltip: { callbacks: { title: items => (items.length ? fechaCompleta(items[0].parsed.x) : "") } },
+    },
+    scales: Object.assign({
+      x: {
+        type: "linear",
+        ticks: {
+          maxTicksLimit: 6,
+          maxRotation: 0,
+          callback: v => (rango === "24h" || rango === "todo") ? fechaCorta(v) + " " + hora(v) : hora(v),
+        },
+      },
+    }, extraEscalas),
+  };
+}
+
+const chTemp = new Chart($("gTemp"), {
+  type: "line",
+  data: { datasets: [
+    { label: "Temperatura (°C)", data: [], yAxisID: "yT", borderColor: "#ef4444", backgroundColor: "#ef4444",
+      borderWidth: 2, pointRadius: 0, tension: 0.25 },
+    { label: "Humedad (%)", data: [], yAxisID: "yH", borderColor: "#3b82f6", backgroundColor: "#3b82f6",
+      borderWidth: 2, pointRadius: 0, tension: 0.25 },
+  ] },
+  options: opcionesBase({
+    yT: { position: "left", title: { display: true, text: "°C" } },
+    yH: { position: "right", title: { display: true, text: "%" }, grid: { drawOnChartArea: false } },
+  }),
+});
+
+const chMq = new Chart($("gMq"), {
+  type: "line",
+  data: { datasets: [
+    { label: "MQ-2", data: [], borderColor: "#f59e0b", backgroundColor: "#f59e0b",
+      borderWidth: 2, pointRadius: 0, tension: 0.2 },
+    { label: "Umbral de alerta (" + UMBRAL_MQ2 + ")", data: [], borderColor: "#dc2626", borderDash: [6, 4],
+      borderWidth: 1.5, pointRadius: 0 },
+  ] },
+  options: opcionesBase({ y: { min: 0, max: 1023 } }),
+});
+
+// Convierte puntos a {x,y} e inserta cortes donde el ESP8266 estuvo desconectado
+function serie(puntos, clave, paso) {
+  const umbral = Math.max(20000, paso * 3);
+  const out = [];
+  let prev = null;
+  for (const p of puntos) {
+    if (prev && p.t - prev.t > umbral) out.push({ x: prev.t + 1, y: null });
+    out.push({ x: p.t, y: p[clave] });
+    prev = p;
+  }
+  return out;
+}
+
+async function cargarHistorial() {
+  try {
+    const r = await fetch("/api/history?range=" + rango, { cache: "no-store" });
+    const j = await r.json();
+    rangoInfo = { desde: j.desde, hasta: j.hasta };
+
+    for (const ch of [chTemp, chMq]) {
+      ch.options.scales.x.min = j.desde;
+      ch.options.scales.x.max = j.hasta;
+    }
+    chTemp.data.datasets[0].data = serie(j.puntos, "T", j.paso_ms);
+    chTemp.data.datasets[1].data = serie(j.puntos, "H", j.paso_ms);
+    chMq.data.datasets[0].data = serie(j.puntos, "m", j.paso_ms);
+    chMq.data.datasets[1].data = [{ x: j.desde, y: UMBRAL_MQ2 }, { x: j.hasta, y: UMBRAL_MQ2 }];
+    chTemp.update();
+    chMq.update();
+
+    const s = j.stats;
+    $("sTmin").textContent  = nv(s.tempMin, " °C", 1);
+    $("sTprom").textContent = nv(s.tempProm, " °C", 1);
+    $("sTmax").textContent  = nv(s.tempMax, " °C", 1);
+    $("sHprom").textContent = nv(s.humProm, " %", 1);
+    $("sMq").textContent    = nv(s.mq2Max);
+    $("sAl").textContent    = s.alertas;
+
+    $("infoTotal").textContent = j.total
+      ? "Lecturas guardadas: " + j.total.toLocaleString("es-CL") +
+        (j.primera ? " · desde " + fechaCompleta(j.primera) : "")
+      : "Aún no hay lecturas guardadas.";
+  } catch (e) { /* se reintenta en el siguiente ciclo */ }
+}
+
+async function cargarAlertas() {
+  try {
+    const r = await fetch("/api/alerts", { cache: "no-store" });
+    const lista = await r.json();
+    const tb = $("alertas");
+    tb.textContent = "";
+    if (!lista.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 4;
+      td.textContent = "Sin alertas registradas.";
+      tr.appendChild(td);
+      tb.appendChild(tr);
+      return;
+    }
+    for (const a of lista) {
+      const tipo = a.flama && a.humo ? "Flama + humo/gas" : a.flama ? "Flama" : "Humo/gas";
+      const tr = document.createElement("tr");
+      for (const txt of [fechaCompleta(a.inicio), formatoDuracion(a.fin - a.inicio + 3000), tipo, a.mq2Max]) {
+        const td = document.createElement("td");
+        td.textContent = txt;
+        tr.appendChild(td);
+      }
+      tb.appendChild(tr);
+    }
+  } catch (e) { /* se reintenta */ }
+}
+
+/* ---------- Controles ---------- */
+$("rangos").addEventListener("click", ev => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  rango = b.dataset.r;
+  for (const x of $("rangos").children) x.classList.toggle("activo", x === b);
+  cargarHistorial();
+});
+
+const tz = new Date().getTimezoneOffset();
+$("dlCsv").href = "/api/download.csv?tz=" + tz;
+$("dlExcel").href = "/api/download.csv?fmt=excel&tz=" + tz;
+
+actualizar();
+cargarHistorial();
+cargarAlertas();
+setInterval(actualizar, 2000);
+setInterval(cargarHistorial, 10000);
+setInterval(cargarAlertas, 15000);
+</script>
+</body>
+</html>
