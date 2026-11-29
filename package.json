@@ -1,0 +1,15 @@
+{
+  "name": "sensores-esp8266",
+  "version": "1.0.0",
+  "description": "Servidor que recibe datos del ESP8266 y los muestra en una web",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "express": "^4.19.2"
+  }
+}
